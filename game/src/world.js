@@ -1,92 +1,91 @@
-// The rules of EMBERKEEPER. A lantern keeper gathers embers in a dark hollow
-// while shadow wisps close in: gather fast to build a streak, dash through
-// danger, and survive each wave. Every wave adds wisps and speed, clearing one
-// pays a bonus, and a touch costs a flame.
+// The rules of EMBERKEEPER, second draft. A lantern keeper gathers embers in
+// a dark hollow while shadow wisps close in: gather fast to build a streak,
+// dash through danger, and survive each wave. Clearing a wave pays a bonus;
+// every wave adds wisps and speed; a touch costs a flame. A step returns the
+// list of things that happened ('pickup', 'sun', 'heart', 'hit', 'wave',
+// 'over', 'dash') so the loop can play the right sounds.
 import { ARENA, BEST_KEY, COMBO, EMBER, FLAMES, HEART, HUD_H, KEEPER, MAX_FLAMES, SUN_EMBER, WAVE_BONUS, WAVE_QUOTA, WISP } from './config.js';
-
-/** One bit per thing the loop may want a sound or a banner for. */
-export const EV = {
-  none: 0,
-  pickup: 1,
-  sun: 2,
-  heart: 4,
-  hit: 8,
-  wave: 16,
-  over: 32,
-  dash: 64,
-};
 
 const TAU = Math.PI * 2;
 
-function gap(ax, ay, bx, by) {
+/** Distance between two points. */
+function between(ax, ay, bx, by) {
   return Math.hypot(ax - bx, ay - by);
 }
 
-/** A point inside the arena, at least `minDist` from the keeper. */
-function openSpot(random, player, minDist) {
+/** Pick a point on a ring around the keeper, clamped inside the arena. */
+function ringSpot(random, keeper, inner, outer) {
+  const angle = random.range(0, TAU);
+  const dist = random.range(inner, outer);
+  const x = Math.min(ARENA.width - 24, Math.max(24, keeper.x + Math.cos(angle) * dist));
+  const y = Math.min(ARENA.height - 24, Math.max(HUD_H + 24, keeper.y + Math.sin(angle) * dist));
+  return { x, y };
+}
+
+/** A point well away from the keeper, tried a few times, then taken as-is. */
+function farSpot(random, keeper, minDist) {
   for (let tries = 0; tries < 12; tries += 1) {
-    const x = random.range(24, ARENA.width - 24);
-    const y = random.range(HUD_H + 24, ARENA.height - 24);
-    if (gap(x, y, player.x, player.y) >= minDist) return { x, y };
+    const at = ringSpot(random, keeper, minDist, 520);
+    if (between(at.x, at.y, keeper.x, keeper.y) >= minDist) return at;
   }
-  return { x: random.range(24, ARENA.width - 24), y: random.range(HUD_H + 24, ARENA.height - 24) };
+  return ringSpot(random, keeper, minDist, 520);
 }
 
 export function createWorld(random) {
-  const state = fresh();
+  const state = newState();
 
-  function fresh() {
+  function newState() {
     return {
       score: 0,
       lives: FLAMES,
       wave: 1,
-      gathered: 0,
-      combo: 0,
-      comboTimer: 0,
-      bestCombo: 0,
+      collected: 0,
+      streak: 0,
+      streakLeft: 0,
+      bestStreak: 0,
       time: 0,
-      emberTimer: 0,
-      wispTimer: 1.2,
-      sunTimer: SUN_EMBER.spawnEvery,
-      heartTimer: HEART.spawnEvery,
-      banner: 0,
-      bannerText: '',
-      shake: 0,
-      flash: 0,
-      player: {
+      emberIn: 0,
+      wispIn: 1.2,
+      sunIn: SUN_EMBER.spawnEvery,
+      heartIn: HEART.spawnEvery,
+      bannerT: 0,
+      bannerLabel: '',
+      tremor: 0,
+      hitFlash: 0,
+      keeper: {
         x: ARENA.width / 2,
         y: ARENA.height / 2 + 60,
         vx: 0,
         vy: 0,
-        faceX: 0,
-        faceY: -1,
-        grace: 0,
-        dashTime: 0,
-        dashCooldown: 0,
+        lookX: 0,
+        lookY: -1,
+        shield: 0,
+        dashLeft: 0,
+        dashReadyIn: 0,
         dashX: 0,
         dashY: 0,
-        trail: [],
+        wake: [],
       },
       embers: [],
       wisps: [],
       suns: [],
       hearts: [],
-      particles: [],
-      floaters: [],
+      sparks: [],
+      labels: [],
       stars: [],
     };
   }
 
-  function showBanner(text, seconds = 2.0) {
-    state.bannerText = text;
-    state.banner = seconds;
+  function banner(text, seconds = 2.0) {
+    state.bannerLabel = text;
+    state.bannerT = seconds;
   }
 
-  function burst(x, y, colour, count, speed) {
+  function sparks(x, y, colour, count, speed) {
     for (let i = 0; i < count; i += 1) {
       const angle = random.range(0, TAU);
       const v = random.range(speed * 0.3, speed);
-      state.particles.push({
+      state.sparks.push({
         x, y,
         vx: Math.cos(angle) * v,
         vy: Math.sin(angle) * v,
@@ -98,20 +97,20 @@ export function createWorld(random) {
     }
   }
 
-  function floater(x, y, text, colour) {
-    state.floaters.push({ x, y, text, colour, life: 1.1, maxLife: 1.1 });
+  function label(x, y, text, colour) {
+    state.labels.push({ x, y, text, colour, life: 1.1, maxLife: 1.1 });
   }
 
   /** Score points, multiplied by the streak, and float the gain on screen. */
-  function grant(points, x, y, label) {
-    const gained = points * Math.max(1, state.combo);
+  function scorePoints(points, x, y, tag) {
+    const gained = points * Math.max(1, state.streak);
     state.score += gained;
-    floater(x, y - 14, `+${gained}${label ? ` ${label}` : ''}`, '#ffd76a');
+    label(x, y - 14, `+${gained}${tag ? ` ${tag}` : ''}`, '#ffd76a');
     return gained;
   }
 
-  function spawnEmber() {
-    const at = openSpot(random, state.player, 90);
+  function dropEmber() {
+    const at = farSpot(random, state.keeper, 90);
     state.embers.push({
       x: at.x, y: at.y,
       radius: EMBER.radius,
@@ -121,7 +120,7 @@ export function createWorld(random) {
     });
   }
 
-  function spawnWisp() {
+  function dropWisp() {
     const edge = random.int(0, 3);
     let x;
     let y;
@@ -135,137 +134,135 @@ export function createWorld(random) {
       vx: 0,
       vy: 0,
       speed: WISP.baseSpeed + WISP.speedPerWave * (state.wave - 1) + random.range(-8, 14),
-      wobblePhase: random.range(0, TAU),
-      wobbleSpeed: random.range(1.2, 2.4),
+      sway: random.range(0, TAU),
+      swayRate: random.range(1.2, 2.4),
     });
   }
 
-  function spawnSun() {
-    const at = openSpot(random, state.player, 140);
+  function dropSun() {
+    const at = farSpot(random, state.keeper, 140);
     state.suns.push({ x: at.x, y: at.y, radius: SUN_EMBER.radius, life: SUN_EMBER.lifetime, phase: random.range(0, TAU) });
   }
 
-  function spawnHeart() {
-    const at = openSpot(random, state.player, 140);
+  function dropHeart() {
+    const at = farSpot(random, state.keeper, 140);
     state.hearts.push({ x: at.x, y: at.y, radius: HEART.radius, life: HEART.lifetime, phase: random.range(0, TAU) });
   }
 
   /** A touch costs a flame, breaks the streak and shakes the screen. */
-  function loseFlame() {
+  function takeHit() {
     state.lives -= 1;
-    state.player.grace = KEEPER.graceAfterHit;
-    state.combo = 0;
-    state.comboTimer = 0;
-    state.shake = 0.45;
-    state.flash = 0.35;
-    burst(state.player.x, state.player.y, '#ff5d73', 26, 260);
-    return state.lives <= 0 ? EV.over : EV.hit;
+    state.keeper.shield = KEEPER.graceAfterHit;
+    state.streak = 0;
+    state.streakLeft = 0;
+    state.tremor = 0.45;
+    state.hitFlash = 0.35;
+    sparks(state.keeper.x, state.keeper.y, '#ff5d73', 26, 260);
+    return state.lives <= 0 ? 'over' : 'hit';
   }
 
-  function movePlayer(dt, move, dash, pointer) {
-    const p = state.player;
-    let events = EV.none;
-    if (dash && p.dashCooldown <= 0 && p.dashTime <= 0) {
+  /** Move the keeper; a dash bursts toward the keys, the pointer, or the way
+   *  the keeper already faces. Returns 'dash' when a dash starts. */
+  function moveKeeper(dt, move, dash, pointer) {
+    const k = state.keeper;
+    if (dash && k.dashReadyIn <= 0 && k.dashLeft <= 0) {
       let dx = move.x;
       let dy = move.y;
       if (dx === 0 && dy === 0 && pointer && pointer.inside) {
-        dx = pointer.x - p.x;
-        dy = pointer.y - p.y;
+        dx = pointer.x - k.x;
+        dy = pointer.y - k.y;
       }
-      if (dx === 0 && dy === 0) { dx = p.faceX; dy = p.faceY; }
+      if (dx === 0 && dy === 0) { dx = k.lookX; dy = k.lookY; }
       const len = Math.hypot(dx, dy) || 1;
-      p.dashX = dx / len;
-      p.dashY = dy / len;
-      p.dashTime = KEEPER.dashTime;
-      p.dashCooldown = KEEPER.dashCooldown;
-      p.grace = Math.max(p.grace, KEEPER.dashTime + 0.08);
-      events |= EV.dash;
+      k.dashX = dx / len;
+      k.dashY = dy / len;
+      k.dashLeft = KEEPER.dashTime;
+      k.dashReadyIn = KEEPER.dashCooldown;
+      k.shield = Math.max(k.shield, KEEPER.dashTime + 0.08);
+      return 'dash';
     }
-    if (p.dashTime > 0) {
-      p.dashTime -= dt;
-      p.vx = p.dashX * KEEPER.dashSpeed;
-      p.vy = p.dashY * KEEPER.dashSpeed;
+    if (k.dashLeft > 0) {
+      k.dashLeft -= dt;
+      k.vx = k.dashX * KEEPER.dashSpeed;
+      k.vy = k.dashY * KEEPER.dashSpeed;
     } else {
-      p.vx = move.x * KEEPER.speed;
-      p.vy = move.y * KEEPER.speed;
+      k.vx = move.x * KEEPER.speed;
+      k.vy = move.y * KEEPER.speed;
       if (move.x !== 0 || move.y !== 0) {
-        p.faceX = move.x;
-        p.faceY = move.y;
+        k.lookX = move.x;
+        k.lookY = move.y;
       }
     }
-    p.x = Math.min(ARENA.width - KEEPER.radius, Math.max(KEEPER.radius, p.x + p.vx * dt));
-    p.y = Math.min(ARENA.height - KEEPER.radius, Math.max(HUD_H + KEEPER.radius, p.y + p.vy * dt));
-    p.trail.unshift({ x: p.x, y: p.y });
-    if (p.trail.length > KEEPER.trail) p.trail.pop();
-    return events;
+    k.x = Math.min(ARENA.width - KEEPER.radius, Math.max(KEEPER.radius, k.x + k.vx * dt));
+    k.y = Math.min(ARENA.height - KEEPER.radius, Math.max(HUD_H + KEEPER.radius, k.y + k.vy * dt));
+    k.wake.unshift({ x: k.x, y: k.y });
+    if (k.wake.length > KEEPER.trail) k.wake.pop();
+    return null;
   }
 
-  function tickSpawns(dt) {
-    state.emberTimer -= dt;
-    if (state.emberTimer <= 0 && state.embers.length < EMBER.onField) {
-      spawnEmber();
-      state.emberTimer = EMBER.spawnEvery;
+  function spawnTick(dt) {
+    state.emberIn -= dt;
+    if (state.emberIn <= 0 && state.embers.length < EMBER.onField) {
+      dropEmber();
+      state.emberIn = EMBER.spawnEvery;
     }
     const wanted = Math.min(WISP.maxCount, WISP.startCount + WISP.perWave * (state.wave - 1));
-    state.wispTimer -= dt;
-    if (state.wispTimer <= 0 && state.wisps.length < wanted) {
-      spawnWisp();
-      state.wispTimer = Math.max(0.7, WISP.spawnEvery - state.wave * 0.12);
+    state.wispIn -= dt;
+    if (state.wispIn <= 0 && state.wisps.length < wanted) {
+      dropWisp();
+      state.wispIn = Math.max(0.7, WISP.spawnEvery - state.wave * 0.12);
     }
-    state.sunTimer -= dt;
-    if (state.sunTimer <= 0) {
-      spawnSun();
-      state.sunTimer = SUN_EMBER.spawnEvery;
+    state.sunIn -= dt;
+    if (state.sunIn <= 0) {
+      dropSun();
+      state.sunIn = SUN_EMBER.spawnEvery;
     }
-    state.heartTimer -= dt;
-    if (state.heartTimer <= 0) {
-      if (state.lives < MAX_FLAMES) spawnHeart();
-      state.heartTimer = HEART.spawnEvery;
+    state.heartIn -= dt;
+    if (state.heartIn <= 0) {
+      if (state.lives < MAX_FLAMES) dropHeart();
+      state.heartIn = HEART.spawnEvery;
     }
   }
 
-  function gatherEmbers(dt) {
-    const p = state.player;
-    let events = EV.none;
+  function collectEmbers(dt, done) {
+    const k = state.keeper;
     for (let i = state.embers.length - 1; i >= 0; i -= 1) {
       const e = state.embers[i];
       e.phase += dt * 2;
       e.x += Math.sin(e.phase) * e.driftX * dt * 0.2;
       e.y += Math.cos(e.phase * 0.8) * e.driftY * dt * 0.2;
-      if (gap(e.x, e.y, p.x, p.y) >= e.radius + KEEPER.radius) continue;
+      if (between(e.x, e.y, k.x, k.y) >= e.radius + KEEPER.radius) continue;
       state.embers.splice(i, 1);
-      state.combo = Math.min(COMBO.max, state.combo + 1);
-      state.comboTimer = COMBO.window;
-      state.bestCombo = Math.max(state.bestCombo, state.combo);
-      grant(EMBER.value, e.x, e.y, state.combo > 1 ? `x${state.combo}` : '');
-      burst(e.x, e.y, '#ffcf4d', 10, 160);
-      state.gathered += 1;
-      events |= EV.pickup;
-      if (state.gathered % WAVE_QUOTA === 0) {
+      state.streak = Math.min(COMBO.max, state.streak + 1);
+      state.streakLeft = COMBO.window;
+      state.bestStreak = Math.max(state.bestStreak, state.streak);
+      scorePoints(EMBER.value, e.x, e.y, state.streak > 1 ? `x${state.streak}` : '');
+      sparks(e.x, e.y, '#ffcf4d', 10, 160);
+      state.collected += 1;
+      done.push('pickup');
+      if (state.collected % WAVE_QUOTA === 0) {
         state.wave += 1;
         const bonus = WAVE_BONUS * state.wave;
         state.score += bonus;
-        floater(ARENA.width / 2, ARENA.height / 2 + 40, `WAVE BONUS +${bonus}`, '#ffd76a');
-        showBanner(`WAVE ${state.wave}`);
-        events |= EV.wave;
+        label(ARENA.width / 2, ARENA.height / 2 + 40, `WAVE BONUS +${bonus}`, '#ffd76a');
+        banner(`WAVE ${state.wave}`);
+        done.push('wave');
       }
     }
-    return events;
   }
 
-  function gatherSpecials(dt) {
-    const p = state.player;
-    let events = EV.none;
+  function collectSpecials(dt, done) {
+    const k = state.keeper;
     for (let i = state.suns.length - 1; i >= 0; i -= 1) {
       const s = state.suns[i];
       s.life -= dt;
       s.phase += dt * 3;
       if (s.life <= 0) { state.suns.splice(i, 1); continue; }
-      if (gap(s.x, s.y, p.x, p.y) < s.radius + KEEPER.radius) {
+      if (between(s.x, s.y, k.x, k.y) < s.radius + KEEPER.radius) {
         state.suns.splice(i, 1);
-        grant(SUN_EMBER.value, s.x, s.y, 'SUN!');
-        burst(s.x, s.y, '#fff3b0', 22, 240);
-        events |= EV.sun;
+        scorePoints(SUN_EMBER.value, s.x, s.y, 'SUN!');
+        sparks(s.x, s.y, '#fff3b0', 22, 240);
+        done.push('sun');
       }
     }
     for (let i = state.hearts.length - 1; i >= 0; i -= 1) {
@@ -273,126 +270,146 @@ export function createWorld(random) {
       h.life -= dt;
       h.phase += dt * 3;
       if (h.life <= 0) { state.hearts.splice(i, 1); continue; }
-      if (gap(h.x, h.y, p.x, p.y) < h.radius + KEEPER.radius) {
+      if (between(h.x, h.y, k.x, k.y) < h.radius + KEEPER.radius) {
         state.hearts.splice(i, 1);
         state.lives = Math.min(MAX_FLAMES, state.lives + 1);
-        floater(h.x, h.y - 14, '+1 FLAME', '#ff8fa3');
-        burst(h.x, h.y, '#ff8fa3', 16, 200);
-        events |= EV.heart;
+        label(h.x, h.y - 14, '+1 FLAME', '#ff8fa3');
+        sparks(h.x, h.y, '#ff8fa3', 16, 200);
+        done.push('heart');
       }
     }
-    return events;
+  }
+
+  /** One wisp's steering: chase where the keeper will be, wobble sideways,
+   *  turn at a limited rate, and keep a little distance from other wisps so
+   *  they spread out instead of stacking on one spot. */
+  function steerWisp(w, dt) {
+    const k = state.keeper;
+    w.sway += dt * w.swayRate;
+    const aheadX = k.x + k.vx * 0.35;
+    const aheadY = k.y + k.vy * 0.35;
+    const dx = aheadX - w.x;
+    const dy = aheadY - w.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const sideX = -dy / len;
+    const sideY = dx / len;
+    const wob = Math.sin(w.sway) * WISP.wobble;
+    let wantX = (dx / len) * w.speed + sideX * wob * 30;
+    let wantY = (dy / len) * w.speed + sideY * wob * 30;
+    for (const other of state.wisps) {
+      if (other === w) continue;
+      const d = between(w.x, w.y, other.x, other.y);
+      if (d > 0 && d < 52) {
+        wantX += ((w.x - other.x) / d) * 46;
+        wantY += ((w.y - other.y) / d) * 46;
+      }
+    }
+    const turn = 1 - Math.exp(-2.0 * dt);
+    w.vx += (wantX - w.vx) * turn;
+    w.vy += (wantY - w.vy) * turn;
+    w.x += w.vx * dt;
+    w.y += w.vy * dt;
   }
 
   /** Wisps hunt the keeper, but they steer with a limited turn rate and a
    *  wobble, so their path stays readable and a quick keeper can break away:
    *  every death has a clear reason, and none feels cheap. */
   function huntWisps(dt) {
-    const p = state.player;
+    const k = state.keeper;
     for (const w of state.wisps) {
-      w.wobblePhase += dt * w.wobbleSpeed;
-      const dx = p.x - w.x;
-      const dy = p.y - w.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const px = -dy / len;
-      const py = dx / len;
-      const wob = Math.sin(w.wobblePhase) * WISP.wobble;
-      const wantX = (dx / len) * w.speed + px * wob * 30;
-      const wantY = (dy / len) * w.speed + py * wob * 30;
-      const turn = 1 - Math.exp(-2.0 * dt);
-      w.vx += (wantX - w.vx) * turn;
-      w.vy += (wantY - w.vy) * turn;
-      w.x += w.vx * dt;
-      w.y += w.vy * dt;
-      if (p.grace <= 0 && gap(w.x, w.y, p.x, p.y) < w.radius + KEEPER.radius - 4) {
-        return loseFlame();
+      steerWisp(w, dt);
+      if (k.shield <= 0 && between(w.x, w.y, k.x, k.y) < w.radius + KEEPER.radius - 4) {
+        return takeHit();
       }
     }
-    return EV.none;
+    return null;
   }
 
-  function tickFx(dt) {
-    for (let i = state.particles.length - 1; i >= 0; i -= 1) {
-      const pt = state.particles[i];
+  function fadeFx(dt) {
+    for (let i = state.sparks.length - 1; i >= 0; i -= 1) {
+      const pt = state.sparks[i];
       pt.life -= dt;
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
       pt.vx *= 0.96;
       pt.vy *= 0.96;
-      if (pt.life <= 0) state.particles.splice(i, 1);
+      if (pt.life <= 0) state.sparks.splice(i, 1);
     }
-    for (let i = state.floaters.length - 1; i >= 0; i -= 1) {
-      const f = state.floaters[i];
+    for (let i = state.labels.length - 1; i >= 0; i -= 1) {
+      const f = state.labels[i];
       f.life -= dt;
       f.y -= 34 * dt;
-      if (f.life <= 0) state.floaters.splice(i, 1);
+      if (f.life <= 0) state.labels.splice(i, 1);
     }
   }
 
   /** One fixed step of play. `move` is the normalised move vector, `dash` a dash request. */
   function step(dt, move, dash, pointer) {
-    let events = EV.none;
+    const done = [];
     state.time += dt;
-    const p = state.player;
+    const k = state.keeper;
 
-    if (state.banner > 0) state.banner -= dt;
-    if (state.shake > 0) state.shake -= dt;
-    if (state.flash > 0) state.flash -= dt;
-    if (p.grace > 0) p.grace -= dt;
-    if (p.dashCooldown > 0) p.dashCooldown -= dt;
+    if (state.bannerT > 0) state.bannerT -= dt;
+    if (state.tremor > 0) state.tremor -= dt;
+    if (state.hitFlash > 0) state.hitFlash -= dt;
+    if (k.shield > 0) k.shield -= dt;
+    if (k.dashReadyIn > 0) k.dashReadyIn -= dt;
 
     // The streak ticks down; when it lapses the multiplier falls back to x1.
-    if (state.combo > 0) {
-      state.comboTimer -= dt;
-      if (state.comboTimer <= 0) {
-        state.combo = 0;
-        state.comboTimer = 0;
+    if (state.streak > 0) {
+      state.streakLeft -= dt;
+      if (state.streakLeft <= 0) {
+        state.streak = 0;
+        state.streakLeft = 0;
       }
     }
 
-    events |= movePlayer(dt, move, dash, pointer);
-    tickSpawns(dt);
-    events |= gatherEmbers(dt);
-    events |= gatherSpecials(dt);
-    const hunted = huntWisps(dt);
-    events |= hunted;
-    if (hunted === EV.over) return events;
-    tickFx(dt);
-    return events;
+    const dashed = moveKeeper(dt, move, dash, pointer);
+    if (dashed) done.push(dashed);
+    spawnTick(dt);
+    collectEmbers(dt, done);
+    collectSpecials(dt, done);
+    const hit = huntWisps(dt);
+    if (hit) {
+      done.push(hit);
+      if (hit === 'over') return done;
+    }
+    fadeFx(dt);
+    return done;
   }
 
   /** The title screen's drift: embers float and wisps circle, but nothing can
    *  hurt the keeper — the menu is a diorama, not a game in progress. */
   function ambient(dt) {
     state.time += dt;
-    state.emberTimer -= dt;
-    if (state.emberTimer <= 0 && state.embers.length < 8) {
-      const at = openSpot(random, state.player, 60);
+    state.emberIn -= dt;
+    if (state.emberIn <= 0 && state.embers.length < 8) {
+      const at = farSpot(random, state.keeper, 60);
       state.embers.push({
         x: at.x, y: at.y, radius: EMBER.radius, phase: random.range(0, TAU),
         driftX: random.range(-EMBER.drift, EMBER.drift),
         driftY: random.range(-EMBER.drift, EMBER.drift),
       });
-      state.emberTimer = 0.8;
+      state.emberIn = 0.8;
     }
     for (const e of state.embers) {
       e.phase += dt * 2;
       e.x += Math.sin(e.phase) * e.driftX * dt * 0.2;
       e.y += Math.cos(e.phase * 0.8) * e.driftY * dt * 0.2;
     }
-    while (state.wisps.length < 3) spawnWisp();
+    while (state.wisps.length < 3) dropWisp();
     for (const w of state.wisps) {
-      w.wobblePhase += dt * w.wobbleSpeed;
+      w.sway += dt * w.swayRate;
       const cx = ARENA.width / 2;
       const cy = (HUD_H + ARENA.height) / 2;
-      const angle = state.time * 0.25 + w.wobblePhase;
+      const angle = state.time * 0.25 + w.sway;
       w.x = cx + Math.cos(angle) * 300;
       w.y = cy + Math.sin(angle) * 170;
     }
-    for (let i = state.particles.length - 1; i >= 0; i -= 1) {
-      const pt = state.particles[i];
+    for (let i = state.sparks.length - 1; i >= 0; i -= 1) {
+      const pt = state.sparks[i];
       pt.life -= dt;
-      if (pt.life <= 0) state.particles.splice(i, 1);
+      if (pt.life <= 0) state.sparks.splice(i, 1);
     }
   }
 
@@ -400,7 +417,7 @@ export function createWorld(random) {
     state,
     reset() {
       const stars = state.stars;
-      Object.assign(state, fresh());
+      Object.assign(state, newState());
       state.stars = stars;
     },
     /** Build the fixed starfield once per world so it never flickers between frames. */
@@ -418,9 +435,9 @@ export function createWorld(random) {
     },
     step,
     ambient,
-    showBanner,
-    burst,
-    floater,
+    showBanner: banner,
+    burst: sparks,
+    floater: label,
     get best() {
       try {
         return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;

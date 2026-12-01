@@ -9,9 +9,10 @@ export const SCREEN_PAUSED = 'paused';
 export const SCREEN_OVER = 'over';
 
 const TAU = Math.PI * 2;
-const FONT = 'Verdana, sans-serif';
+const TYPEFACE = 'Verdana, sans-serif';
 
-function pill(ctx, x, y, w, h, r) {
+/** A rounded-corner path, filled or stroked by the caller. */
+function box(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -21,7 +22,8 @@ function pill(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function halo(ctx, x, y, radius, colour, alpha) {
+/** A soft radial glow that fades to nothing at its edge. */
+function aura(ctx, x, y, radius, colour, alpha) {
   const g = ctx.createRadialGradient(x, y, 0, x, y, radius);
   g.addColorStop(0, colour);
   g.addColorStop(1, 'rgba(0,0,0,0)');
@@ -33,32 +35,42 @@ function halo(ctx, x, y, radius, colour, alpha) {
   ctx.globalAlpha = 1;
 }
 
-function tongue(ctx, x, y, size, colour) {
+/** A teardrop flame pointing up. */
+function flameShape(ctx, x, y, size, colour) {
   ctx.fillStyle = colour;
   ctx.beginPath();
   ctx.moveTo(x, y - size);
-  ctx.bezierCurveTo(x + size * 0.75, y - size * 0.2, x + size * 0.5, y + size * 0.55, x, y + size * 0.55);
-  ctx.bezierCurveTo(x - size * 0.5, y + size * 0.55, x - size * 0.75, y - size * 0.2, x, y - size);
+  ctx.bezierCurveTo(x + size * 0.8, y - size * 0.25, x + size * 0.55, y + size * 0.5, x, y + size * 0.5);
+  ctx.bezierCurveTo(x - size * 0.55, y + size * 0.5, x - size * 0.8, y - size * 0.25, x, y - size);
   ctx.fill();
 }
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
 
+  /** One line of text: size, weight, colour, position and alignment in one call. */
+  function label(text, x, y, size, weight, colour, align = 'center') {
+    ctx.font = `${weight} ${size}px ${TYPEFACE}`;
+    ctx.fillStyle = colour;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x, y);
+  }
+
   function paintBackground(state) {
     const bg = ctx.createLinearGradient(0, 0, 0, ARENA.height);
-    bg.addColorStop(0, '#191238');
-    bg.addColorStop(0.55, '#0f0b26');
-    bg.addColorStop(1, '#06040f');
+    bg.addColorStop(0, '#1a1338');
+    bg.addColorStop(0.55, '#100c28');
+    bg.addColorStop(1, '#070512');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, ARENA.width, ARENA.height);
 
     // The hollow's floor: soft hills the keeper walks above.
-    ctx.fillStyle = '#120e30';
+    ctx.fillStyle = '#130f33';
     ctx.beginPath();
     ctx.moveTo(0, ARENA.height);
     for (let x = 0; x <= ARENA.width; x += 60) {
-      ctx.lineTo(x, ARENA.height - 26 - Math.sin(x * 0.011 + 1.2) * 12);
+      ctx.lineTo(x, ARENA.height - 24 - Math.sin(x * 0.011 + 1.2) * 12);
     }
     ctx.lineTo(ARENA.width, ARENA.height);
     ctx.closePath();
@@ -82,55 +94,34 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, HUD_H - 2, ARENA.width, 2);
 
     // Wave, top left.
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#9d94d8';
-    ctx.font = `700 13px ${FONT}`;
-    ctx.fillText('WAVE', 22, 18);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 26px ${FONT}`;
-    ctx.fillText(String(state.wave), 22, 42);
+    label('WAVE', 22, 17, 13, 700, '#9d94d8', 'left');
+    label(String(state.wave), 22, 42, 26, 700, '#ffffff', 'left');
 
     // Score, top centre, the biggest number on the screen.
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#9d94d8';
-    ctx.font = `700 13px ${FONT}`;
-    ctx.fillText('SCORE', ARENA.width / 2, 18);
-    ctx.fillStyle = '#ffd76a';
-    ctx.font = `700 30px ${FONT}`;
-    ctx.fillText(String(state.score).padStart(6, '0'), ARENA.width / 2, 42);
-
-    // Best score, small, under the score.
-    ctx.fillStyle = '#8b83b8';
-    ctx.font = `700 11px ${FONT}`;
-    ctx.fillText(`BEST ${Math.max(best, state.score)}`, ARENA.width / 2, 58);
+    label('SCORE', ARENA.width / 2, 17, 13, 700, '#9d94d8');
+    label(String(state.score).padStart(6, '0'), ARENA.width / 2, 42, 30, 700, '#ffd76a');
+    label(`BEST ${Math.max(best, state.score)}`, ARENA.width / 2, 58, 11, 700, '#8b83b8');
 
     // Lives: flames counted in the top-right corner.
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#9d94d8';
-    ctx.font = `700 13px ${FONT}`;
-    ctx.fillText('FLAMES', ARENA.width - 22, 18);
+    label('FLAMES', ARENA.width - 22, 17, 13, 700, '#9d94d8', 'right');
     for (let i = 0; i < MAX_FLAMES; i += 1) {
       const x = ARENA.width - 30 - i * 30;
       const lit = i < state.lives;
-      if (lit) halo(ctx, x, 42, 20, 'rgba(255, 150, 60, 0.55)', 0.9);
-      tongue(ctx, x, 42, lit ? 11 : 9, lit ? '#ff9e3d' : '#3a3358');
-      if (lit) tongue(ctx, x, 44, 5, '#ffe9a8');
+      if (lit) aura(ctx, x, 42, 20, 'rgba(255, 150, 60, 0.55)', 0.9);
+      flameShape(ctx, x, 42, lit ? 11 : 9, lit ? '#ff9e3d' : '#3a3358');
+      if (lit) flameShape(ctx, x, 44, 5, '#ffe9a8');
     }
 
     // Streak meter under the score while a run is hot.
-    if (state.combo > 1) {
+    if (state.streak > 1) {
       const w = 130;
-      const frac = state.comboTimer / 2.5;
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffd76a';
-      ctx.font = `700 15px ${FONT}`;
-      ctx.fillText(`COMBO x${state.combo}`, ARENA.width / 2, HUD_H + 18);
+      const frac = state.streakLeft / 2.5;
+      label(`COMBO x${state.streak}`, ARENA.width / 2, HUD_H + 18, 15, 700, '#ffd76a');
       ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
-      pill(ctx, ARENA.width / 2 - w / 2, HUD_H + 26, w, 5, 2);
+      box(ctx, ARENA.width / 2 - w / 2, HUD_H + 26, w, 5, 2);
       ctx.fill();
       ctx.fillStyle = '#ffd76a';
-      pill(ctx, ARENA.width / 2 - w / 2, HUD_H + 26, w * Math.max(0, frac), 5, 2);
+      box(ctx, ARENA.width / 2 - w / 2, HUD_H + 26, w * Math.max(0, frac), 5, 2);
       ctx.fill();
     }
   }
@@ -138,7 +129,7 @@ export function createRenderer(canvas) {
   function paintEmbers(state) {
     for (const e of state.embers) {
       const pulse = 1 + 0.18 * Math.sin(e.phase * 2);
-      halo(ctx, e.x, e.y, 26 * pulse, 'rgba(255, 190, 60, 0.5)', 0.9);
+      aura(ctx, e.x, e.y, 26 * pulse, 'rgba(255, 190, 60, 0.5)', 0.9);
       ctx.fillStyle = '#ffcf4d';
       ctx.beginPath();
       ctx.arc(e.x, e.y, e.radius * pulse, 0, TAU);
@@ -151,7 +142,7 @@ export function createRenderer(canvas) {
     for (const s of state.suns) {
       const blink = s.life < 1.5 ? (Math.sin(s.phase * 10) > 0 ? 1 : 0.35) : 1;
       ctx.globalAlpha = blink;
-      halo(ctx, s.x, s.y, 52, 'rgba(255, 240, 150, 0.65)', 0.95);
+      aura(ctx, s.x, s.y, 52, 'rgba(255, 240, 150, 0.65)', 0.95);
       ctx.fillStyle = '#ffe66d';
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.radius, 0, TAU);
@@ -170,7 +161,7 @@ export function createRenderer(canvas) {
     for (const h of state.hearts) {
       const blink = h.life < 1.5 ? (Math.sin(h.phase * 10) > 0 ? 1 : 0.35) : 1;
       ctx.globalAlpha = blink;
-      halo(ctx, h.x, h.y, 30, 'rgba(255, 110, 140, 0.5)', 0.9);
+      aura(ctx, h.x, h.y, 30, 'rgba(255, 110, 140, 0.5)', 0.9);
       ctx.fillStyle = '#ff6e8c';
       ctx.beginPath();
       ctx.arc(h.x - 5, h.y - 2, 6, 0, TAU);
@@ -188,20 +179,21 @@ export function createRenderer(canvas) {
 
   function paintWisps(state) {
     for (const w of state.wisps) {
-      const squash = 1 + 0.08 * Math.sin(w.wobblePhase * 2);
-      halo(ctx, w.x, w.y, 44, 'rgba(150, 60, 220, 0.4)', 0.85);
+      const squash = 1 + 0.08 * Math.sin(w.sway * 2);
+      aura(ctx, w.x, w.y, 44, 'rgba(150, 60, 220, 0.4)', 0.85);
+      // A teardrop body, narrow at the top, instead of a plain ellipse.
       ctx.fillStyle = '#241a3e';
       ctx.beginPath();
-      ctx.ellipse(w.x, w.y, w.radius * squash, w.radius / squash, 0, 0, TAU);
+      ctx.moveTo(w.x, w.y - w.radius * squash);
+      ctx.bezierCurveTo(w.x + w.radius * 0.95, w.y - w.radius * 0.4, w.x + w.radius * 0.9, w.y + w.radius * 0.75, w.x, w.y + w.radius * 0.85);
+      ctx.bezierCurveTo(w.x - w.radius * 0.9, w.y + w.radius * 0.75, w.x - w.radius * 0.95, w.y - w.radius * 0.4, w.x, w.y - w.radius * squash);
       ctx.fill();
       ctx.strokeStyle = '#7b4fd0';
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.ellipse(w.x, w.y, w.radius * squash, w.radius / squash, 0, 0, TAU);
       ctx.stroke();
       // Two red eyes always face the keeper, so the threat reads at a glance.
-      const dx = state.player.x - w.x;
-      const dy = state.player.y - w.y;
+      const dx = state.keeper.x - w.x;
+      const dy = state.keeper.y - w.y;
       const len = Math.hypot(dx, dy) || 1;
       const ex = (dx / len) * 4;
       const ey = (dy / len) * 4;
@@ -214,13 +206,13 @@ export function createRenderer(canvas) {
   }
 
   function paintKeeper(state) {
-    const p = state.player;
-    const blink = p.grace > 0 && p.dashTime <= 0 ? (Math.sin(state.time * 22) > 0 ? 0.35 : 1) : 1;
+    const k = state.keeper;
+    const blink = k.shield > 0 && k.dashLeft <= 0 ? (Math.sin(state.time * 22) > 0 ? 0.35 : 1) : 1;
     ctx.globalAlpha = blink;
-    // The lantern's fading trail.
-    for (let i = 0; i < p.trail.length; i += 1) {
-      const t = p.trail[i];
-      const frac = 1 - i / p.trail.length;
+    // The lantern's fading wake.
+    for (let i = 0; i < k.wake.length; i += 1) {
+      const t = k.wake[i];
+      const frac = 1 - i / k.wake.length;
       ctx.globalAlpha = blink * frac * 0.35;
       ctx.fillStyle = '#ffb347';
       ctx.beginPath();
@@ -228,44 +220,44 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     ctx.globalAlpha = blink;
-    halo(ctx, p.x, p.y, 74, 'rgba(255, 170, 60, 0.5)', 0.9);
+    aura(ctx, k.x, k.y, 74, 'rgba(255, 170, 60, 0.5)', 0.9);
     // Lantern body: a little hooded keeper with a warm glass belly.
     ctx.fillStyle = '#2b2118';
     ctx.beginPath();
-    ctx.arc(p.x, p.y - 6, 11, Math.PI, 0);
+    ctx.arc(k.x, k.y - 6, 11, Math.PI, 0);
     ctx.fill();
     ctx.fillStyle = '#ffd76a';
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 2, 12, 13, 0, 0, TAU);
+    ctx.ellipse(k.x, k.y + 2, 12, 13, 0, 0, TAU);
     ctx.fill();
     ctx.strokeStyle = '#7a5a22';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.ellipse(p.x, p.y + 2, 12, 13, 0, 0, TAU);
+    ctx.ellipse(k.x, k.y + 2, 12, 13, 0, 0, TAU);
     ctx.stroke();
     ctx.strokeStyle = '#7a5a22';
     ctx.beginPath();
-    ctx.moveTo(p.x - 12, p.y - 2);
-    ctx.lineTo(p.x + 12, p.y - 2);
-    ctx.moveTo(p.x - 11, p.y + 7);
-    ctx.lineTo(p.x + 11, p.y + 7);
+    ctx.moveTo(k.x - 12, k.y - 2);
+    ctx.lineTo(k.x + 12, k.y - 2);
+    ctx.moveTo(k.x - 11, k.y + 7);
+    ctx.lineTo(k.x + 11, k.y + 7);
     ctx.stroke();
-    tongue(ctx, p.x, p.y + 1, 8, '#ff9e3d');
-    tongue(ctx, p.x, p.y + 3, 4, '#ffe9a8');
+    flameShape(ctx, k.x, k.y + 1, 8, '#ff9e3d');
+    flameShape(ctx, k.x, k.y + 3, 4, '#ffe9a8');
     // Dash cooldown ring: a full ring means the dash is ready again.
-    if (p.dashCooldown > 0) {
-      const frac = 1 - p.dashCooldown / 1.1;
+    if (k.dashReadyIn > 0) {
+      const frac = 1 - k.dashReadyIn / 1.1;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 24, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
+      ctx.arc(k.x, k.y, 24, -Math.PI / 2, -Math.PI / 2 + TAU * frac);
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
   }
 
   function paintFx(state) {
-    for (const pt of state.particles) {
+    for (const pt of state.sparks) {
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.colour;
       ctx.beginPath();
@@ -273,27 +265,20 @@ export function createRenderer(canvas) {
       ctx.fill();
     }
     ctx.globalAlpha = 1;
-    for (const f of state.floaters) {
+    for (const f of state.labels) {
       ctx.globalAlpha = Math.max(0, f.life / f.maxLife);
-      ctx.fillStyle = f.colour;
-      ctx.font = `700 16px ${FONT}`;
-      ctx.textAlign = 'center';
-      ctx.fillText(f.text, f.x, f.y);
+      label(f.text, f.x, f.y, 16, 700, f.colour);
     }
     ctx.globalAlpha = 1;
   }
 
   function paintBanner(state) {
-    if (state.banner <= 0) return;
-    const alpha = Math.min(1, state.banner);
-    ctx.globalAlpha = alpha;
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd76a';
-    ctx.font = `700 44px ${FONT}`;
-    ctx.fillText(state.bannerText, ARENA.width / 2, ARENA.height / 2 - 40);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 16px ${FONT}`;
-    ctx.fillText(state.bannerText.startsWith('WAVE') ? 'The hollow grows darker…' : '', ARENA.width / 2, ARENA.height / 2 - 12);
+    if (state.bannerT <= 0) return;
+    ctx.globalAlpha = Math.min(1, state.bannerT);
+    label(state.bannerLabel, ARENA.width / 2, ARENA.height / 2 - 40, 44, 700, '#ffd76a');
+    if (state.bannerLabel.startsWith('WAVE')) {
+      label('The hollow grows darker…', ARENA.width / 2, ARENA.height / 2 - 12, 16, 700, '#ffffff');
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -304,11 +289,11 @@ export function createRenderer(canvas) {
 
   function panel(x, y, w, h) {
     ctx.fillStyle = 'rgba(10, 7, 28, 0.88)';
-    pill(ctx, x, y, w, h, 18);
+    box(ctx, x, y, w, h, 18);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255, 214, 106, 0.5)';
     ctx.lineWidth = 2;
-    pill(ctx, x, y, w, h, 18);
+    box(ctx, x, y, w, h, 18);
     ctx.stroke();
   }
 
@@ -316,80 +301,47 @@ export function createRenderer(canvas) {
     dim(0.45);
     // Embers drift behind the title so the menu already feels alive.
     paintEmbers(state);
-    ctx.textAlign = 'center';
-    halo(ctx, ARENA.width / 2, 190, 150, 'rgba(255, 170, 60, 0.35)', 0.9);
-    ctx.fillStyle = '#ffd76a';
-    ctx.font = `700 64px ${FONT}`;
-    ctx.fillText('EMBERKEEPER', ARENA.width / 2, 205);
-    ctx.fillStyle = '#e8e2ff';
-    ctx.font = `700 19px ${FONT}`;
-    ctx.fillText('Keep the lantern lit. Gather the embers. Outrun the dark.', ARENA.width / 2, 245);
-    panel(ARENA.width / 2 - 250, 285, 500, 168);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 16px ${FONT}`;
-    ctx.fillText('MOVE  —  WASD or Arrow keys', ARENA.width / 2, 322);
-    ctx.fillText('DASH  —  Space or Click (toward the mouse)', ARENA.width / 2, 352);
-    ctx.fillText('GRAB embers to build a COMBO  •  SUN embers pay 50', ARENA.width / 2, 382);
-    ctx.fillText('DODGE the shadow wisps  •  3 flames, then the dark wins', ARENA.width / 2, 412);
-    ctx.fillStyle = '#ffd76a';
-    ctx.font = `700 20px ${FONT}`;
-    ctx.fillText('Press ENTER or CLICK to play', ARENA.width / 2, 500);
+    aura(ctx, ARENA.width / 2, 190, 150, 'rgba(255, 170, 60, 0.35)', 0.9);
+    label('EMBERKEEPER', ARENA.width / 2, 200, 62, 700, '#ffd76a');
+    label('Keep the lantern lit. Gather the embers. Outrun the dark.', ARENA.width / 2, 242, 19, 700, '#e8e2ff');
+    panel(ARENA.width / 2 - 255, 282, 510, 172);
+    label('MOVE  —  WASD or Arrow keys', ARENA.width / 2, 318, 16, 700, '#ffffff');
+    label('DASH  —  Space or Click (toward the mouse)', ARENA.width / 2, 348, 16, 700, '#ffffff');
+    label('GRAB embers to build a COMBO  •  SUN embers pay 50', ARENA.width / 2, 378, 16, 700, '#ffffff');
+    label('CLEAR a wave for a bonus  •  3 flames, then the dark wins', ARENA.width / 2, 408, 16, 700, '#ffffff');
+    label('DODGE the shadow wisps — they turn slowly, so run!', ARENA.width / 2, 438, 16, 700, '#ffffff');
+    label('Press ENTER or CLICK to play', ARENA.width / 2, 498, 20, 700, '#ffd76a');
     if (best > 0) {
-      ctx.fillStyle = '#9d94d8';
-      ctx.font = `700 15px ${FONT}`;
-      ctx.fillText(`BEST SCORE  ${best}`, ARENA.width / 2, 534);
+      label(`BEST SCORE  ${best}`, ARENA.width / 2, 532, 15, 700, '#9d94d8');
     }
-    ctx.fillStyle = '#6d649e';
-    ctx.font = `12px ${FONT}`;
-    ctx.fillText('P pause   •   M mute   •   R restart', ARENA.width / 2, 600);
+    label('P pause   •   M mute   •   R restart', ARENA.width / 2, 598, 12, 400, '#6d649e');
   }
 
   function paintPaused() {
     dim(0.6);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 48px ${FONT}`;
-    ctx.fillText('PAUSED', ARENA.width / 2, ARENA.height / 2 - 60);
-    ctx.fillStyle = '#9d94d8';
-    ctx.font = `700 18px ${FONT}`;
-    ctx.fillText('WASD / arrows move  •  Space or click dashes', ARENA.width / 2, ARENA.height / 2 - 10);
-    ctx.fillText('Grab embers for COMBO  •  SUN embers pay 50', ARENA.width / 2, ARENA.height / 2 + 20);
-    ctx.fillStyle = '#e8e2ff';
-    ctx.fillText('Press P or ESC to keep playing', ARENA.width / 2, ARENA.height / 2 + 60);
+    label('PAUSED', ARENA.width / 2, ARENA.height / 2 - 58, 48, 700, '#ffffff');
+    label('WASD / arrows move  •  Space or click dashes', ARENA.width / 2, ARENA.height / 2 - 8, 18, 700, '#9d94d8');
+    label('Grab embers for COMBO  •  SUN embers pay 50', ARENA.width / 2, ARENA.height / 2 + 22, 18, 700, '#9d94d8');
+    label('Press P or ESC to keep playing', ARENA.width / 2, ARENA.height / 2 + 62, 18, 700, '#e8e2ff');
   }
 
   function paintOver(state, best) {
     dim(0.55);
-    panel(ARENA.width / 2 - 260, 150, 520, 330);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ff5d73';
-    ctx.font = `700 52px ${FONT}`;
-    ctx.fillText('GAME OVER', ARENA.width / 2, 225);
-    ctx.fillStyle = '#e8e2ff';
-    ctx.font = `700 17px ${FONT}`;
-    ctx.fillText('The dark takes the hollow… for now.', ARENA.width / 2, 260);
-    ctx.fillStyle = '#9d94d8';
-    ctx.font = `700 14px ${FONT}`;
-    ctx.fillText('FINAL SCORE', ARENA.width / 2, 305);
-    ctx.fillStyle = '#ffd76a';
-    ctx.font = `700 54px ${FONT}`;
-    ctx.fillText(String(state.score), ARENA.width / 2, 362);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 17px ${FONT}`;
-    ctx.fillText(`WAVE ${state.wave}  •  BEST COMBO x${state.bestCombo}  •  ${state.gathered} EMBERS`, ARENA.width / 2, 398);
+    panel(ARENA.width / 2 - 260, 148, 520, 334);
+    label('GAME OVER', ARENA.width / 2, 222, 52, 700, '#ff5d73');
+    label('The dark takes the hollow… for now.', ARENA.width / 2, 258, 17, 700, '#e8e2ff');
+    label('FINAL SCORE', ARENA.width / 2, 303, 14, 700, '#9d94d8');
+    label(String(state.score), ARENA.width / 2, 360, 54, 700, '#ffd76a');
+    label(`WAVE ${state.wave}  •  BEST COMBO x${state.bestStreak}  •  ${state.collected} EMBERS`, ARENA.width / 2, 396, 17, 700, '#ffffff');
     const isBest = state.score > 0 && state.score >= best;
-    ctx.fillStyle = isBest ? '#ffd76a' : '#9d94d8';
-    ctx.font = `700 16px ${FONT}`;
-    ctx.fillText(isBest ? '★ NEW BEST SCORE ★' : `BEST  ${best}`, ARENA.width / 2, 430);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = `700 18px ${FONT}`;
-    ctx.fillText('Press R, ENTER or CLICK to play again', ARENA.width / 2, 462);
+    label(isBest ? '★ NEW BEST SCORE ★' : `BEST  ${best}`, ARENA.width / 2, 428, 16, 700, isBest ? '#ffd76a' : '#9d94d8');
+    label('Press R, ENTER or CLICK to play again', ARENA.width / 2, 460, 18, 700, '#ffffff');
   }
 
   function draw(state, screen, best) {
     ctx.save();
-    if (state.shake > 0) {
-      const mag = state.shake * 14;
+    if (state.tremor > 0) {
+      const mag = state.tremor * 14;
       ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
     }
     paintBackground(state);
@@ -399,8 +351,8 @@ export function createRenderer(canvas) {
     paintFx(state);
     paintHud(state, best);
     paintBanner(state);
-    if (state.flash > 0) {
-      ctx.fillStyle = `rgba(255, 60, 80, ${state.flash * 0.5})`;
+    if (state.hitFlash > 0) {
+      ctx.fillStyle = `rgba(255, 60, 80, ${state.hitFlash * 0.5})`;
       ctx.fillRect(0, 0, ARENA.width, ARENA.height);
     }
     ctx.restore();

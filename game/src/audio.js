@@ -1,7 +1,14 @@
 // Every sound is a synthesised WebAudio tone: no audio files, no network, and
 // the game stays silent until the first key press builds the audio context.
 // A pickup's pitch climbs with the streak, so a hot run sounds hot.
-const PITCH = { pickup: 660, sun: 880, hit: 110, wave: 523, over: 330, dash: 300 };
+const VOICES = {
+  pickup: { base: 660, dur: 0.12, type: 'sine', vol: 0.16, glide: 1.6 },
+  sun: { base: 880, dur: 0.28, type: 'triangle', vol: 0.2, glide: 2 },
+  hit: { base: 110, dur: 0.3, type: 'sawtooth', vol: 0.22, glide: 0.5 },
+  dash: { base: 300, dur: 0.12, type: 'sine', vol: 0.08, glide: 2.13 },
+  wave: { base: 523, dur: 0.14, type: 'triangle', vol: 0.16, glide: 1 },
+  over: { base: 330, dur: 0.5, type: 'triangle', vol: 0.2, glide: 0.33 },
+};
 
 export function createAudio() {
   let ctx = null;
@@ -18,26 +25,29 @@ export function createAudio() {
     return ctx;
   }
 
-  function blip(freq, seconds, type, volume, slideTo) {
+  /** One tone: an oscillator through a gain that falls to silence. */
+  function play(freq, seconds, type, volume, glideTo, delay = 0) {
     if (muted) return;
     const ac = acquire();
     if (!ac) return;
     if (ac.state === 'suspended') void ac.resume();
+    const at = ac.currentTime + delay;
     const osc = ac.createOscillator();
     const amp = ac.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, ac.currentTime);
-    if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, ac.currentTime + seconds);
-    amp.gain.setValueAtTime(volume, ac.currentTime);
-    amp.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + seconds);
+    osc.frequency.setValueAtTime(freq, at);
+    if (glideTo) osc.frequency.exponentialRampToValueAtTime(glideTo, at + seconds);
+    amp.gain.setValueAtTime(volume, at);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + seconds);
     osc.connect(amp);
     amp.connect(ac.destination);
-    osc.start();
-    osc.stop(ac.currentTime + seconds);
+    osc.start(at);
+    osc.stop(at + seconds);
   }
 
-  function after(ms, fn) {
-    setTimeout(fn, ms);
+  function voice(name, freqScale = 1, delay = 0) {
+    const v = VOICES[name];
+    play(v.base * freqScale, v.dur, v.type, v.vol, v.base * v.glide * freqScale, delay);
   }
 
   return {
@@ -52,30 +62,29 @@ export function createAudio() {
       return muted;
     },
     pickup(combo) {
-      const base = PITCH.pickup * (1 + 0.09 * Math.min(combo, 8));
-      blip(base, 0.12, 'sine', 0.16, PITCH.pickup * 1.6);
+      voice('pickup', 1 + 0.09 * Math.min(combo, 8));
     },
     sun() {
-      blip(PITCH.sun, 0.28, 'triangle', 0.2, PITCH.sun * 2);
-      blip(PITCH.sun * 1.5, 0.34, 'sine', 0.1, PITCH.sun * 2.2);
+      voice('sun');
+      play(VOICES.sun.base * 1.5, 0.34, 'sine', 0.1, VOICES.sun.base * 2.2);
     },
     heart() {
-      blip(523, 0.16, 'sine', 0.16, 784);
-      blip(784, 0.22, 'sine', 0.14, 1046);
+      play(523, 0.16, 'sine', 0.16, 784);
+      play(784, 0.22, 'sine', 0.14, 1046, 0.07);
     },
     hit() {
-      blip(PITCH.hit, 0.3, 'sawtooth', 0.22, 55);
+      voice('hit');
     },
     dash() {
-      blip(PITCH.dash, 0.12, 'sine', 0.08, 640);
+      voice('dash');
     },
     wave() {
-      blip(PITCH.wave, 0.14, 'triangle', 0.16);
-      after(110, () => blip(784, 0.2, 'triangle', 0.16));
+      voice('wave');
+      play(784, 0.2, 'triangle', 0.16, 784, 0.11);
     },
     over() {
-      blip(PITCH.over, 0.5, 'triangle', 0.2, 110);
-      after(180, () => blip(220, 0.7, 'triangle', 0.16, 82));
+      voice('over');
+      play(220, 0.7, 'triangle', 0.16, 82, 0.18);
     },
   };
 }

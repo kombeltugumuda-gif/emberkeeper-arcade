@@ -7,32 +7,32 @@ export const ACTION_RESTART = 'restart';
 export const ACTION_MUTE = 'mute';
 export const ACTION_DASH = 'dash';
 
-const ACTION_KEYS = {
-  Enter: ACTION_CONFIRM,
-  ' ': ACTION_CONFIRM,
-  p: ACTION_PAUSE,
-  P: ACTION_PAUSE,
-  Escape: ACTION_PAUSE,
-  r: ACTION_RESTART,
-  R: ACTION_RESTART,
-  m: ACTION_MUTE,
-  M: ACTION_MUTE,
-};
+// Each entry: [keys..., action] — one table drives both the lookup and the
+// preventDefault list, so a new binding is one line here.
+const ACTION_TABLE = [
+  [['Enter', ' '], ACTION_CONFIRM],
+  [['p', 'P', 'Escape'], ACTION_PAUSE],
+  [['r', 'R'], ACTION_RESTART],
+  [['m', 'M'], ACTION_MUTE],
+];
 
-const MOVE_KEYS = {
-  ArrowLeft: [-1, 0],
-  a: [-1, 0],
-  A: [-1, 0],
-  ArrowRight: [1, 0],
-  d: [1, 0],
-  D: [1, 0],
-  ArrowUp: [0, -1],
-  w: [0, -1],
-  W: [0, -1],
-  ArrowDown: [0, 1],
-  s: [0, 1],
-  S: [0, 1],
-};
+const ACTION_KEYS = {};
+for (const [keys, action] of ACTION_TABLE) {
+  for (const key of keys) ACTION_KEYS[key] = action;
+}
+
+// Each entry: [keys..., dx, dy].
+const MOVE_TABLE = [
+  [['ArrowLeft', 'a', 'A'], -1, 0],
+  [['ArrowRight', 'd', 'D'], 1, 0],
+  [['ArrowUp', 'w', 'W'], 0, -1],
+  [['ArrowDown', 's', 'S'], 0, 1],
+];
+
+const MOVE_KEYS = {};
+for (const [keys, dx, dy] of MOVE_TABLE) {
+  for (const key of keys) MOVE_KEYS[key] = [dx, dy];
+}
 
 export function createInput(canvas) {
   const down = new Set();

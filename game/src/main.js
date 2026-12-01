@@ -1,7 +1,8 @@
 // EMBERKEEPER boot and the one loop: input is read every frame, the world
 // advances in fixed 1/60 s steps (several in a slow frame, none in a fast one),
 // and the renderer paints what is there. The game moves between four screens:
-// title, play, paused and game over.
+// title, play, paused and game over. A step returns the list of things that
+// happened, so the loop can play the right sound for each one.
 //
 // ?seed=N fixes the field. ?shot=start|play|wave|end (with &seed=N) stages that
 // scene instead of running the loop, paints it twice and sets window.__shotReady
@@ -10,7 +11,7 @@ import { BEST_KEY, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createAudio } from './audio.js';
 import { ACTION_CONFIRM, ACTION_DASH, ACTION_MUTE, ACTION_PAUSE, ACTION_RESTART, createInput } from './input.js';
-import { EV, createWorld } from './world.js';
+import { createWorld } from './world.js';
 import { SCREEN_OVER, SCREEN_PAUSED, SCREEN_PLAY, SCREEN_TITLE, createRenderer } from './render.js';
 import { stageShot } from './shots.js';
 
@@ -77,6 +78,17 @@ function playLoop() {
     audio.over();
   }
 
+  /** Play a sound for each thing the step reports. */
+  function soundFor(events) {
+    if (events.includes('pickup')) audio.pickup(world.state.streak);
+    if (events.includes('sun')) audio.sun();
+    if (events.includes('heart')) audio.heart();
+    if (events.includes('hit')) audio.hit();
+    if (events.includes('wave')) audio.wave();
+    if (events.includes('dash')) audio.dash();
+    if (events.includes('over')) finishRun();
+  }
+
   /** One fixed step, by screen: title drifts, play runs, pause waits, over waits. */
   function advance(move, dash) {
     if (screen === SCREEN_TITLE) {
@@ -93,14 +105,7 @@ function playLoop() {
         screen = SCREEN_PAUSED;
         return;
       }
-      const events = world.step(STEP, move, dash, input.pointer);
-      if (events & EV.pickup) audio.pickup(world.state.combo);
-      if (events & EV.sun) audio.sun();
-      if (events & EV.heart) audio.heart();
-      if (events & EV.hit) audio.hit();
-      if (events & EV.wave) audio.wave();
-      if (events & EV.dash) audio.dash();
-      if (events & EV.over) finishRun();
+      soundFor(world.step(STEP, move, dash, input.pointer));
       return;
     }
     if (screen === SCREEN_PAUSED) {
