@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EMBERKEEPER — Keep the lantern lit</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #06040f; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    font-family: Verdana, sans-serif;
+  }
+  #wrap { width: min(960px, 100vw); padding: 0 8px; box-sizing: border-box; }
+  canvas {
+    display: block; width: 100%; height: auto;
+    background: #0f0b26; border: 1px solid #241d4d; border-radius: 6px;
+  }
+  #hint { color: #6d649e; font-size: 12px; text-align: center; padding: 10px 0 4px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game" width="960" height="640"></canvas>
+  <div id="hint">EMBERKEEPER — WASD / arrows to move, Space or click to dash, P pause, M mute, R restart</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
