@@ -65,20 +65,22 @@ export function createRenderer(canvas) {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, ARENA.width, ARENA.height);
 
-    // The hollow's floor: soft hills the keeper walks above.
-    ctx.fillStyle = '#130f33';
-    ctx.beginPath();
-    ctx.moveTo(0, ARENA.height);
-    for (let x = 0; x <= ARENA.width; x += 60) {
-      ctx.lineTo(x, ARENA.height - 24 - Math.sin(x * 0.011 + 1.2) * 12);
+    // The hollow's floor: two low ridges the keeper walks above.
+    for (const [base, amp, phase, colour] of [[-18, 10, 2.4, '#17123a'], [-30, 14, 0.7, '#130f33']]) {
+      ctx.fillStyle = colour;
+      ctx.beginPath();
+      ctx.moveTo(0, ARENA.height);
+      for (let x = 0; x <= ARENA.width; x += 48) {
+        ctx.lineTo(x, ARENA.height + base - Math.sin(x * 0.008 + phase) * amp);
+      }
+      ctx.lineTo(ARENA.width, ARENA.height);
+      ctx.closePath();
+      ctx.fill();
     }
-    ctx.lineTo(ARENA.width, ARENA.height);
-    ctx.closePath();
-    ctx.fill();
 
     for (const star of state.stars) {
-      const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(state.time * star.speed + star.phase));
-      ctx.globalAlpha = twinkle * 0.8;
+      const twinkle = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(state.time * star.speed + star.phase));
+      ctx.globalAlpha = twinkle;
       ctx.fillStyle = '#cdd6ff';
       ctx.beginPath();
       ctx.arc(star.x, star.y, star.size, 0, TAU);
@@ -128,15 +130,16 @@ export function createRenderer(canvas) {
 
   function paintEmbers(state) {
     for (const e of state.embers) {
-      const pulse = 1 + 0.18 * Math.sin(e.phase * 2);
-      aura(ctx, e.x, e.y, 26 * pulse, 'rgba(255, 190, 60, 0.5)', 0.9);
+      // Each ember breathes: its glow swells and shrinks with its phase.
+      const breathe = 1 + 0.22 * Math.sin(e.phase * 2.2);
+      aura(ctx, e.x, e.y, 24 * breathe, 'rgba(255, 190, 60, 0.5)', 0.9);
       ctx.fillStyle = '#ffcf4d';
       ctx.beginPath();
-      ctx.arc(e.x, e.y, e.radius * pulse, 0, TAU);
+      ctx.arc(e.x, e.y, e.radius * breathe, 0, TAU);
       ctx.fill();
       ctx.fillStyle = '#fff3b0';
       ctx.beginPath();
-      ctx.arc(e.x - 2, e.y - 2, e.radius * 0.45, 0, TAU);
+      ctx.arc(e.x - 2.5, e.y - 2.5, e.radius * 0.4, 0, TAU);
       ctx.fill();
     }
     for (const s of state.suns) {
@@ -147,13 +150,14 @@ export function createRenderer(canvas) {
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.radius, 0, TAU);
       ctx.fill();
+      // Six rays that turn slowly as the sun ember hangs in the air.
       ctx.strokeStyle = '#fff8c9';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 8; i += 1) {
-        const a = (i / 8) * TAU + s.phase * 0.4;
+      ctx.lineWidth = 2.5;
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * TAU + s.phase * 0.5;
         ctx.beginPath();
-        ctx.moveTo(s.x + Math.cos(a) * (s.radius + 3), s.y + Math.sin(a) * (s.radius + 3));
-        ctx.lineTo(s.x + Math.cos(a) * (s.radius + 10), s.y + Math.sin(a) * (s.radius + 10));
+        ctx.moveTo(s.x + Math.cos(a) * (s.radius + 4), s.y + Math.sin(a) * (s.radius + 4));
+        ctx.lineTo(s.x + Math.cos(a) * (s.radius + 13), s.y + Math.sin(a) * (s.radius + 13));
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
@@ -221,29 +225,27 @@ export function createRenderer(canvas) {
     }
     ctx.globalAlpha = blink;
     aura(ctx, k.x, k.y, 74, 'rgba(255, 170, 60, 0.5)', 0.9);
-    // Lantern body: a little hooded keeper with a warm glass belly.
+    // Lantern body: a hooded keeper whose glass belly glows from within.
     ctx.fillStyle = '#2b2118';
     ctx.beginPath();
-    ctx.arc(k.x, k.y - 6, 11, Math.PI, 0);
+    ctx.arc(k.x, k.y - 4, 12, Math.PI, 0);
+    ctx.closePath();
     ctx.fill();
     ctx.fillStyle = '#ffd76a';
-    ctx.beginPath();
-    ctx.ellipse(k.x, k.y + 2, 12, 13, 0, 0, TAU);
+    box(ctx, k.x - 11, k.y - 6, 22, 24, 8);
     ctx.fill();
     ctx.strokeStyle = '#7a5a22';
     ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.ellipse(k.x, k.y + 2, 12, 13, 0, 0, TAU);
+    box(ctx, k.x - 11, k.y - 6, 22, 24, 8);
     ctx.stroke();
-    ctx.strokeStyle = '#7a5a22';
     ctx.beginPath();
-    ctx.moveTo(k.x - 12, k.y - 2);
-    ctx.lineTo(k.x + 12, k.y - 2);
-    ctx.moveTo(k.x - 11, k.y + 7);
-    ctx.lineTo(k.x + 11, k.y + 7);
+    ctx.moveTo(k.x - 11, k.y + 2);
+    ctx.lineTo(k.x + 11, k.y + 2);
+    ctx.moveTo(k.x - 10, k.y + 10);
+    ctx.lineTo(k.x + 10, k.y + 10);
     ctx.stroke();
-    flameShape(ctx, k.x, k.y + 1, 8, '#ff9e3d');
-    flameShape(ctx, k.x, k.y + 3, 4, '#ffe9a8');
+    flameShape(ctx, k.x, k.y + 4, 7, '#ff9e3d');
+    flameShape(ctx, k.x, k.y + 6, 3.5, '#ffe9a8');
     // Dash cooldown ring: a full ring means the dash is ready again.
     if (k.dashReadyIn > 0) {
       const frac = 1 - k.dashReadyIn / 1.1;

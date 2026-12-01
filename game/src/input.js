@@ -40,7 +40,7 @@ export function createInput(canvas) {
   const pointer = { x: 0, y: 0, inside: false };
   let dashArmed = false;
 
-  function onKeyDown(event) {
+  function trackKey(event) {
     const key = event.key;
     if (MOVE_KEYS[key] || ACTION_KEYS[key] || key === ' ') event.preventDefault();
     if (event.repeat) return;
@@ -49,32 +49,36 @@ export function createInput(canvas) {
     if (key === ' ') dashArmed = true;
   }
 
-  function onKeyUp(event) {
+  function releaseKey(event) {
     down.delete(event.key);
   }
 
-  function onBlur() {
+  function forgetKeys() {
     down.clear();
   }
 
-  function onPointerMove(event) {
+  function trackPointer(event) {
     const rect = canvas.getBoundingClientRect();
     pointer.x = ((event.clientX - rect.left) / rect.width) * canvas.width;
     pointer.y = ((event.clientY - rect.top) / rect.height) * canvas.height;
     pointer.inside = true;
   }
 
-  function onPointerDown(event) {
-    onPointerMove(event);
+  function pressPointer(event) {
+    trackPointer(event);
     dashArmed = true;
     tapped.add('__click__');
   }
 
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerdown', onPointerDown);
+  // One table wires every listener, so a new binding is one row here.
+  const bindings = [
+    [window, 'keydown', trackKey],
+    [window, 'keyup', releaseKey],
+    [window, 'blur', forgetKeys],
+    [canvas, 'pointermove', trackPointer],
+    [canvas, 'pointerdown', pressPointer],
+  ];
+  for (const [target, event, handler] of bindings) target.addEventListener(event, handler);
 
   return {
     pointer,

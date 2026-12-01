@@ -121,13 +121,15 @@ export function createWorld(random) {
   }
 
   function dropWisp() {
-    const edge = random.int(0, 3);
+    // Pick a side, then a point along it, and let the wisp drift in from there.
+    const side = random.int(0, 3);
+    const along = random.range(0, 1);
     let x;
     let y;
-    if (edge === 0) { x = random.range(0, ARENA.width); y = HUD_H + 8; }
-    else if (edge === 1) { x = random.range(0, ARENA.width); y = ARENA.height - 8; }
-    else if (edge === 2) { x = 8; y = random.range(HUD_H + 8, ARENA.height - 8); }
-    else { x = ARENA.width - 8; y = random.range(HUD_H + 8, ARENA.height - 8); }
+    if (side === 0) { x = along * ARENA.width; y = HUD_H + 8; }
+    else if (side === 1) { x = along * ARENA.width; y = ARENA.height - 8; }
+    else if (side === 2) { x = 8; y = HUD_H + 8 + along * (ARENA.height - HUD_H - 16); }
+    else { x = ARENA.width - 8; y = HUD_H + 8 + along * (ARENA.height - HUD_H - 16); }
     state.wisps.push({
       x, y,
       radius: WISP.radius,
@@ -397,14 +399,21 @@ export function createWorld(random) {
       e.x += Math.sin(e.phase) * e.driftX * dt * 0.2;
       e.y += Math.cos(e.phase * 0.8) * e.driftY * dt * 0.2;
     }
-    while (state.wisps.length < 3) dropWisp();
+    // Each wisp circles the hollow on its own ellipse, slow and harmless.
+    while (state.wisps.length < 3) {
+      dropWisp();
+      const w = state.wisps[state.wisps.length - 1];
+      w.orbitX = random.range(180, 330);
+      w.orbitY = random.range(110, 190);
+      w.orbitRate = random.range(0.15, 0.35);
+      w.orbitPhase = random.range(0, TAU);
+    }
+    const cx = ARENA.width / 2;
+    const cy = (HUD_H + ARENA.height) / 2;
     for (const w of state.wisps) {
-      w.sway += dt * w.swayRate;
-      const cx = ARENA.width / 2;
-      const cy = (HUD_H + ARENA.height) / 2;
-      const angle = state.time * 0.25 + w.sway;
-      w.x = cx + Math.cos(angle) * 300;
-      w.y = cy + Math.sin(angle) * 170;
+      const angle = state.time * w.orbitRate + w.orbitPhase;
+      w.x = cx + Math.cos(angle) * w.orbitX;
+      w.y = cy + Math.sin(angle) * w.orbitY;
     }
     for (let i = state.sparks.length - 1; i >= 0; i -= 1) {
       const pt = state.sparks[i];
@@ -422,9 +431,9 @@ export function createWorld(random) {
     },
     /** Build the fixed starfield once per world so it never flickers between frames. */
     seedStars() {
-      state.stars = [];
+      const made = [];
       for (let i = 0; i < 110; i += 1) {
-        state.stars.push({
+        made.push({
           x: random.range(0, ARENA.width),
           y: random.range(0, ARENA.height),
           size: random.range(0.6, 2.2),
@@ -432,6 +441,7 @@ export function createWorld(random) {
           speed: random.range(0.4, 1.6),
         });
       }
+      state.stars = made;
     },
     step,
     ambient,
@@ -439,15 +449,18 @@ export function createWorld(random) {
     burst: sparks,
     floater: label,
     get best() {
+      let stored = 0;
       try {
-        return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
+        const raw = window.localStorage.getItem(BEST_KEY);
+        stored = raw === null ? 0 : Number(raw);
       } catch {
-        return 0;
+        stored = 0;
       }
+      return Number.isFinite(stored) ? Math.max(0, Math.floor(stored)) : 0;
     },
     saveBest(value) {
       try {
-        window.localStorage.setItem(BEST_KEY, String(value));
+        window.localStorage.setItem(BEST_KEY, String(Math.floor(value)));
       } catch {
         // Storage can be off: the best score then lasts this visit only.
       }

@@ -30,11 +30,14 @@ const renderer = createRenderer(canvas);
 const audio = createAudio();
 
 function loadBest() {
+  let best = 0;
   try {
-    return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
+    const raw = window.localStorage.getItem(BEST_KEY);
+    if (raw !== null) best = Number(raw);
   } catch {
-    return 0;
+    best = 0;
   }
+  return Number.isFinite(best) && best > 0 ? Math.floor(best) : 0;
 }
 
 /** Stage a screenshot scene, paint it twice, then flag it ready. */
