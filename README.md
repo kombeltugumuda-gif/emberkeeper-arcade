@@ -14,3 +14,12 @@ An original arcade game for [make.fun's best arcade game bounty](https://make.fu
 - **Clear a wave** — every 18 embers opens the next wave and pays a wave bonus of 25 × the new wave.
 - **Dodge the shadow wisps** — they steer after you but turn slowly, so every death has a clear reason. Three flames, then the dark wins.
 - **P** pause, **M** mute, **R** restart. Enter or click starts and restarts too.
+
+## Why it plays well
+
+One rule learned in ten seconds — grab the glowing embers, dodge the dark —
+and a hundred rounds mastering it: the streak multiplier pays for risk, sun
+embers tempt you across the field, and the wisps steer after you just slowly
+enough that every death has a clear reason. Restarts are instant, the dash
+answers in the same frame, and clearing a wave pays a bonus on top of the
+streak. No build step, no network, no files beyond `game/` and `screenshots/`.
